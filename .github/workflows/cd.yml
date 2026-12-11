@@ -1,3 +1,4 @@
+
 name: CD - Build, Infra & Deploy
 
 on:
@@ -89,6 +90,9 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
 
+    env:
+      NAMESPACE: ${{ vars.OPENSHIFT_NAMESPACE }}
+
     steps:
       - name: Récupérer le code
         uses: actions/checkout@v4
@@ -100,6 +104,16 @@ jobs:
           chmod 600 ~/.kube/config
           test -s ~/.kube/config || (echo "KUBECONFIG_CONTENT is empty or invalid base64" && exit 1)
           kubectl config current-context
+
+      - name: Mémoriser la révision avant déploiement
+        id: previous
+        run: |
+          revision=$(kubectl get deployment fastapi-deployment -n "$NAMESPACE" --ignore-not-found -o jsonpath='{.metadata.annotations.deployment\.kubernetes\.io/revision}')
+          if [ -n "$revision" ]; then
+            kubectl rollout status deployment/fastapi-deployment -n "$NAMESPACE" --timeout=120s
+          fi
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          echo "Révision précédente : $revision"
 
       - name: Appliquer les manifestes Kubernetes
         run: |
@@ -127,3 +141,12 @@ jobs:
       - name: Afficher l'URL publique
         run: |
           echo "Application : https://$(kubectl get route fastapi-route -n fatimaezzahra-elmoua-dev -o jsonpath='{.spec.host}')"
+
+      - name: Retour arrière automatique en cas d'échec
+        if: ${{ failure() && steps.previous.outputs.revision != '' }}
+        env:
+          PREVIOUS_REVISION: ${{ steps.previous.outputs.revision }}
+        run: |
+          echo "Retour arrière vers la révision $PREVIOUS_REVISION"
+          kubectl rollout undo deployment/fastapi-deployment -n "$NAMESPACE" --to-revision="$PREVIOUS_REVISION"
+          kubectl rollout status deployment/fastapi-deployment -n "$NAMESPACE" --timeout=120s
