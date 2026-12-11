@@ -77,3 +77,18 @@ jobs:
 
       - name: Validate Terraform
         run: terraform validate
+
+  k8s-validate:
+    name: Kubernetes validate
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Validate Kubernetes manifests
+        run: |
+          docker run --rm \
+            -v "$PWD/k8s:/manifests:ro" \
+            ghcr.io/yannh/kubeconform:v0.6.7 \
+            -strict -summary /manifests
